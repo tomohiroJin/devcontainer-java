@@ -30,7 +30,7 @@ GitHub Codespaces でも同じ構成で開けます（2コア / 4GB 以上）。
 | Commons Lang | 3.20.0 | 3.22.0 | Maven Central の最新 release |
 | JUnit Jupiter/Platform | 6.1.2 | 6.1.3 | Maven Central の最新安定 release。6.2.0-M1 はマイルストーンのため不採用 |
 | Mockito Core/JUnit integration/Java agent | 5.23.0 | 5.25.0 | 追加された Stub/Mock/Spy テストを維持し Maven Central の最新 release に統一。推移的依存は Byte Buddy 1.18.17 になり、Objenesis は Mockito 5.25.0 の依存から外れた |
-| GitHub CLI | なし | GitHub 公式 apt リポジトリの最新版 | Ubuntu の `gh` は古いため。署名鍵をリポジトリに固定し、CI で SHA-256 を照合 |
+| GitHub CLI | なし | 2.107.0（公式リリースのソースからビルド） | 最新リリースのバイナリが含む `golang.org/x/net` v0.63.0 に HIGH 2件があるため、x/net だけを v0.64.0 に上げてビルド。x/net >= v0.64.0 を含む gh がリリースされたら GitHub 公式 apt リポジトリに戻す（下記） |
 
 初回調査日は 2026-11-05、再調査日は 2026-11-19 と **2026-12-16**。JDK は Java 26/27 などの短期リリースより既存の LTS 方針を優先します。Dependabot の Docker 更新は `eclipse-temurin` のメジャー更新（26 など）を対象外にし、25 系のパッチ更新だけを提案させます。パッチは定期更新し、次の LTS 移行は別途互換性を検証します。コンテナ OS の修正は `apt-get upgrade` と `docker build --pull` で取り込みます。ベースイメージはタグと manifest digest を固定します。同じタグが再ビルドされて digest が変わることがあるため、Dependabot の docker 更新または手動で digest を追従します。OS パッケージはビルド時に更新されるため、ビット単位の再現性ではありません。
 
@@ -99,7 +99,7 @@ Dev Container の自動導入と `.vscode/extensions.json` の推奨を一致さ
 
 ## Git と GitHub CLI
 
-コンテナには Git、OpenSSH クライアント、**GitHub CLI（`gh`）**、curl、jq、less、nano、bash の補完が入っています。ベースイメージ（`eclipse-temurin` の Ubuntu noble）にはどれも入っていないため、Dockerfile で追加しています。`gh` は GitHub 公式の apt リポジトリから導入し、それ以外は Ubuntu の公式パッケージです。
+コンテナには Git、OpenSSH クライアント、**GitHub CLI（`gh`）**、curl、jq、less、nano、bash の補完が入っています。ベースイメージ（`eclipse-temurin` の Ubuntu noble）にはどれも入っていないため、Dockerfile で追加しています。`gh` は公式リリース（2.107.0）のソースから Dockerfile 内でビルドし（下記）、それ以外は Ubuntu の公式パッケージです。
 
 - **名前とメールアドレス**: VS Code がホストの `~/.gitconfig` をコンテナにコピーします。ホストで未設定の場合（Windows で設定が WSL と Windows の片側にしかない場合を含む）は、コンテナで `git config --global user.name` / `user.email` を設定してください。コンテナを作り直すと消えるので、ホスト側にも設定しておくと確実です。
 - **HTTPS の認証**: VS Code がホストの認証情報をコンテナに中継します。うまくいかないときは、コンテナで `gh auth login` を実行し、続けて `gh auth setup-git` を実行すると、Git が `gh` の認証を使います。Codespaces では認証情報が最初から用意されています。
@@ -108,7 +108,7 @@ Dev Container の自動導入と `.vscode/extensions.json` の推奨を一致さ
 - **シェルの履歴**: 名前付きボリューム（`/commandhistory`、コンテナごとに別）に保存するので、コンテナを作り直しても残ります。エイリアスは `gs`（`git status --short --branch`）、`gd`（`git diff`）、`gl`（`git log` の1行グラフ表示）です。
 - **タイムゾーン**: ホストに環境変数 `TZ` があればその値、なければ `Asia/Tokyo` です。`scripts/verify-env.sh` は `TZ` が有効なタイムゾーン名であることを確認します。
 
-`gh` の導入元の署名鍵は `.devcontainer/apt/githubcli-archive-keyring.gpg` にコミットしてあり（取得元 `https://cli.github.com/packages/githubcli-archive-keyring.gpg`）、CI が `.devcontainer/apt/SHA256SUMS` と照合します。鍵が更新された場合は、取得元の鍵と GitHub CLI の[インストール手順](https://github.com/cli/cli/blob/trunk/docs/install_linux.md)を確認してから両ファイルを更新してください。
+`gh` の導入元: 公式リリース 2.107.0 のバイナリ（2026-12-16 時点の最新）は `golang.org/x/net` v0.63.0 を含み、Trivy が HIGH 2件（CVE-2026-97044 / CVE-2026-97047、修正版 v0.64.0）を検出します。CI の監査は HIGH / CRITICAL を除外せずに失敗させる方針のため、Dockerfile の `gh-build` ステージで、タグ `v2.107.0` をコミット ID と照合して取得し、x/net だけを v0.64.0 に上げて（`go.mod` / `go.sum` 以外が変わらないことを確認）ビルドし、ビルドしたバイナリの x/net の版も確認しています。ビルド用の `golang` イメージは digest で固定し、Dependabot の docker 更新の対象です。**x/net v0.64.0 以上を含む gh がリリースされたら**、`gh-build` ステージを削除し、GitHub 公式の署名付き apt リポジトリ（`https://cli.github.com/packages`、署名鍵をリポジトリに固定して CI で SHA-256 を照合する方式）に戻してください。手順は [検証記録](docs/maintenance-validation.md) を参照してください。
 
 ## セキュリティと CI
 
