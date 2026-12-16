@@ -53,6 +53,17 @@ Dependabot の PR の扱い:
 
 以前の CI の「runner の UID でのコンテナ内ビルド」と「`vscode` ユーザーでの postCreateCommand の smoke」は、Dev Containers CLI による実際の起動（`vscode` の UID を runner に合わせ、Gradle キャッシュのボリュームをマウントし、postCreateCommand を実行）とその中での `scripts/verify-env.sh` に置き換えました。確認していた項目（`vscode` ユーザー、sudo、postCreateCommand、キャッシュのボリューム、全テスト）はすべて引き続き CI で確認します。devcontainer-python の `make doctor`、コミット前フックは取り込んでいません。
 
+### CI で検出した未解決の脆弱性（2026-12-16）
+
+PR #16 の最初の CI（arm64）で、イメージの OS パッケージ（Ubuntu 24.04、155 パッケージ）の検出は 0 件でしたが、追加した `gh` 2.107.0（GitHub 公式 apt リポジトリの最新版、2026-12-10）のバイナリに含まれる `golang.org/x/net` v0.63.0 について、HIGH 2件を Trivy 0.77.0 が検出しました。
+
+| CVE | 対象 | 修正版 | 内容 |
+| --- | --- | --- | --- |
+| CVE-2026-97044 | `usr/bin/gh`（golang.org/x/net v0.63.0） | 0.64.0 | Unicode のホスト名を ASCII に変換するときのサイズ制限がない |
+| CVE-2026-97047 | 同上 | 0.64.0 | 大量の trailer を返すサーバーによる問題 |
+
+gh の trunk では 2026-12-14 に x/net を 0.64.0 へ更新済み（cli/cli `a18150f`）ですが、修正を含む gh のリリースはまだありません。Dockerfile は apt で最新の `gh` を入れるため、修正版がリリースされれば変更なしで解消します。このリポジトリの方針（HIGH/CRITICAL は未修正版でも CI を失敗させ、除外はメンテナーが明示的に判断する）に従い、除外は追加していません。gh の修正版のリリースを待つか、期限と対象パスを限定した除外を入れるかは、メンテナーの判断事項です。
+
 ### この環境での検証（2026-12-16、Linux x64）
 
 - ベースイメージの JDK レイヤーから取り出した Temurin 25.0.5.1+2 と Gradle 9.9.4 で、空の `GRADLE_USER_HOME` からの `./gradlew clean build`（依存のロックとチェックサムの検証が有効）、`--offline clean build`、`--configuration-cache clean test`（`Configuration cache entry stored`、テストの JVM に `-javaagent:…mockito-core-5.25.0.jar` が付く）がすべて成功。JUnit 7 tests / 0 failures / 0 errors / 0 skipped。

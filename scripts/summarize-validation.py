@@ -46,4 +46,5 @@ for name in sys.argv[1:] or ("java-audit.json", "container-audit.json"):
         print(audit_summary(name))
     except Exception as error:  # malformed or unexpected report shape
         print(f"{name}: scan results unavailable ({type(error).__name__})")
-print("Coverage: Gradle lock dependencies and OS packages. Temurin JDK binaries are not audited by this scan.")
+print("Coverage: Gradle lock dependencies (java-audit.json); OS packages and Go binaries such as gh in the image "
+      "(container-audit.json). Temurin JDK binaries are not audited by this scan.")
