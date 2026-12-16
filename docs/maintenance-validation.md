@@ -55,7 +55,7 @@ Dependabot の PR の扱い:
 
 ### CI で検出した未解決の脆弱性（2026-12-16）
 
-PR #16 の最初の CI（arm64）で、イメージの OS パッケージ（Ubuntu 24.04、155 パッケージ）の検出は 0 件でしたが、追加した `gh` 2.107.0（GitHub 公式 apt リポジトリの最新版、2026-12-10）のバイナリに含まれる `golang.org/x/net` v0.63.0 について、HIGH 2件を Trivy 0.77.0 が検出しました。
+PR #16 の CI（amd64 / arm64 とも同じ結果）で、Trivy 0.77.0 はイメージ全体（Ubuntu 24.04 の 155 パッケージと `gh` に含まれる Go モジュール、計 313 パッケージ）で CRITICAL 0 / HIGH 2 / MEDIUM 148 / LOW 7 を検出しました。OS パッケージの HIGH / CRITICAL は 0 件です。HIGH の2件は、追加した `gh` 2.107.0（GitHub 公式 apt リポジトリの最新版、2026-12-10）のバイナリに含まれる `golang.org/x/net` v0.63.0 のものです。MEDIUM / LOW の内訳は CI の artifact（`container-audit.json`）に保存されますが、この検証環境からは artifact を取得できないため、[security-findings.tsv](security-findings.tsv)（2026-11-19 時点の OS パッケージの記録）は更新していません。
 
 | CVE | 対象 | 修正版 | 内容 |
 | --- | --- | --- | --- |
