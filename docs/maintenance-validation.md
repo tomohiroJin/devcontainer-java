@@ -69,6 +69,7 @@ gh の trunk では 2026-12-14 に x/net を 0.64.0 へ更新済み（cli/cli `a
 - `CGO_ENABLED=0 go build -trimpath` でビルドし、`go version -m` で x/net が v0.64.0 であることを確認して、`/usr/local/bin/gh` にコピーする。bash の補完も生成する。
 - CI はコンテナ内で `gh --version` が 2.107.0 であること、`/usr/local/bin/gh` であること、補完があることを確認し、Trivy の監査（HIGH / CRITICAL で失敗）はそのまま。
 - 使わなくなった apt の署名鍵・`SHA256SUMS`・apt のソース・CI の鍵の照合は削除した。
+- 変更後の PR #16 の CI（コミット `717c5ab`）では、amd64 / arm64 とも Trivy の検出が CRITICAL 0 / HIGH 0 / MEDIUM 148 / LOW 7（312 パッケージ）、コンテナ内の全確認と JUnit 7件が成功。
 
 **apt に戻す条件と手順**: x/net v0.64.0 以上を含む gh がリリースされたら（リリースの `go.mod` で確認）、`gh-build` ステージと `COPY --from=gh-build` を削除し、devcontainer-typescript と同じく署名鍵 `.devcontainer/apt/githubcli-archive-keyring.gpg`（SHA-256 `6084d5d7bd8e288441e0e94fc6275570895da18e6751f70f057485dc2d1a811b`、取得元 `https://cli.github.com/packages/githubcli-archive-keyring.gpg`）と `SHA256SUMS` を戻し、apt のソースを追加して `gh` を apt でインストールし、CI の鍵の照合と `gh --version` の期待値を更新する。
 
