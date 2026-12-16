@@ -1,6 +1,7 @@
 """Print measured CI counts; missing outputs are explicitly reported."""
 import collections
 import json
+import sys
 from pathlib import Path
 import xml.etree.ElementTree as ET
 
@@ -39,9 +40,11 @@ try:
     print(junit_summary())
 except Exception as error:  # malformed XML must not hide the other results
     print(f"JUnit: output unavailable ({type(error).__name__})")
-for name in ("java-audit.json", "container-audit.json"):
+# Each CI job passes the audit reports it produces; without arguments, both.
+for name in sys.argv[1:] or ("java-audit.json", "container-audit.json"):
     try:
         print(audit_summary(name))
     except Exception as error:  # malformed or unexpected report shape
         print(f"{name}: scan results unavailable ({type(error).__name__})")
-print("Coverage: Gradle lock dependencies and OS packages. Temurin JDK binaries are not audited by this scan.")
+print("Coverage: Gradle lock dependencies (java-audit.json); OS packages and Go binaries such as gh in the image "
+      "(container-audit.json). Temurin JDK binaries are not audited by this scan.")

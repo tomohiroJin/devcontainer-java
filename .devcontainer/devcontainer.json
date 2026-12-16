@@ -4,20 +4,32 @@
     "dockerfile": "Dockerfile"
   },
   "remoteUser": "vscode",
+  "hostRequirements": {
+    "cpus": 2,
+    "memory": "4gb"
+  },
   "containerEnv": {
     "LANG": "ja_JP.UTF-8",
-    "TZ": "Asia/Tokyo"
+    "TZ": "${localEnv:TZ:Asia/Tokyo}"
   },
   "customizations": {
     "vscode": {
       "extensions": [
         "vscjava.vscode-java-pack",
-        "EditorConfig.EditorConfig"
-      ]
+        "EditorConfig.EditorConfig",
+        "ms-vsliveshare.vsliveshare"
+      ],
+      "settings": {
+        "liveshare.guestApprovalRequired": true
+      }
+    },
+    "codespaces": {
+      "openFiles": ["README.md"]
     }
   },
   "mounts": [
-    "source=devcontainer-java-gradle-cache,target=/home/vscode/.gradle,type=volume"
+    "source=devcontainer-java-gradle-cache,target=/home/vscode/.gradle,type=volume",
+    "source=devcontainer-java-history-${devcontainerId},target=/commandhistory,type=volume"
   ],
   "postCreateCommand": "sudo chown -R vscode:vscode /home/vscode/.gradle && ./gradlew --version"
 }

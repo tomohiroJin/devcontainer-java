@@ -1,6 +1,98 @@
-# Issue #7 検証記録
+# 検証記録（Issue #7 / Issue #15）
 
-## 2026-11-19 再検証
+## 2026-12-16 Issue #15: 再監査と Live Share のホスト構成
+
+[Issue #15](https://github.com/tomohiroJin/devcontainer-java/issues/15) の対応記録です。devcontainer-typescript（PR #23）と devcontainer-python で採用した構成のうち、このリポジトリに当てはまるものを取り込みました。調査日は 2026-12-16 です。
+
+### 再監査と最新化
+
+対応開始時点の main の CI（週次実行、2026-12-14）は成功していました。
+
+| 対象 | 変更前 | 採用 | 理由・確認方法 |
+| --- | --- | --- | --- |
+| JDK / ベースイメージ | Temurin 25.0.5+8（`25.0.5_8-jdk-noble`） | **25.0.5.1+2**（`25.0.5.1_2-jdk-noble@sha256:0538ad255ad3893e3598b0b46f0314ae258481d483428c28f0ec3743602ac210`） | 前回（2026-11-19）未公開だった公式イメージのタグを Docker Hub の tags API で確認。index の digest は registry から取得した index 本体の SHA-256。linux/amd64 の manifest（`sha256:e23541eb…`）の JDK レイヤーを展開し、`release` が `Temurin-25.0.5.1+2`、`java -version` が `25.0.5.1 2026-11-17 LTS`、OS が Ubuntu 24.04.5 であることを確認。arm64 の manifest も同じ index に含まれる。CI の `java-version` も `25.0.5.1+2` に揃えた（setup-java v6.3.0 が JEP 322 の4桁表記を受け付けることをソースで確認） |
+| Gradle | 9.9.1 | **9.9.4** | services.gradle.org の versions API で current（2026-12-10 公開）。配布 ZIP の SHA-256 `b2e9488498a2495d12f499d55c9a16fc48b1961ef051d384e13276e333de9f9b` を API の値と、実際にダウンロードした ZIP の `sha256sum` で照合。Wrapper JAR の SHA-256 は API の `wrapperChecksum` が 9.9.1 と同じ `621008af…` で、9.9.4 の `wrapper` タスクで再生成しても JAR・`gradlew`・`gradlew.bat` に差分なし（properties のみ更新） |
+| Mockito | 5.24.0 | **5.25.0** | Maven Central の最新 release。推移的依存は Byte Buddy 1.17.7 → 1.18.17、Objenesis 3.3 は mockito-core 5.25.0 の POM から依存が外れたためロックから消えた（POM で確認） |
+| Commons Lang / JUnit | 3.22.0 / 6.1.3 | 変更なし | Maven Central で最新 release のまま。JUnit 6.2.0-M1 はマイルストーンのため不採用 |
+| Trivy | 0.76.2 | **0.77.0** | aquasecurity/trivy の最新タグ（2026-12-01）。GitHub Actions の pin（checkout v7.0.1、setup-java v6.3.0、setup-trivy v0.3.1、upload-artifact v7.0.2）は `git ls-remote --tags` で最新のまま |
+
+依存の更新は `scripts/refresh-dependencies.sh` と同じ手順（`--write-locks --write-verification-metadata sha256` の後に `--offline clean build`）で行いました。追加された9ファイル（byte-buddy / byte-buddy-agent / byte-buddy-parent 1.18.17、mockito-core / mockito-junit-jupiter 5.25.0 の jar と pom）の SHA-256 は、Gradle とは別に curl で Maven Central から直接取得したファイルの `sha256sum` と一致し、Central が公開する `.sha1` とも一致しました（byte-buddy の jar は Central の `.sha256` とも一致）。不要になった Byte Buddy 1.17.7・Mockito 5.24.0・Objenesis 3.3 の項目は `verification-metadata.xml` から削除しました。
+
+Dependabot の PR の扱い:
+
+- #14 gradle-wrapper 9.9.3: 取り込み済み（さらに新しい 9.9.4 に更新）。この PR の CI は verification-metadata と無関係に失敗していた。
+- #13 / #12 mockito 5.25.0: 取り込み済み。2つを別々に適用すると mockito-core と mockito-junit-jupiter の版がずれ、どちらもチェックサム未登録で CI が失敗していたため、両方を同時に更新しチェックサムを登録した。
+- #10 eclipse-temurin 26.0.2.1: **不採用**。Java 26 は短期リリースで、Java 27 の公開（2026-09）でサポートが終わっている。このリポジトリは LTS（25）を使う方針のため、25 系の最新パッチ 25.0.5.1+2 に更新した。今後同種の PR が出ないよう、`.github/dependabot.yml` で `eclipse-temurin` のメジャー更新を対象外にした（パッチ更新・digest 更新は引き続き提案される）。次の LTS（Java 29 の予定）への移行は別途互換性を確認する。
+
+### Codespaces / Live Share のホスト構成
+
+| 設定 | 場所 | 内容と理由 |
+| --- | --- | --- |
+| `ms-vsliveshare.vsliveshare` | `devcontainer.json` の extensions、`.vscode/extensions.json` | ホストのコンテナに Live Share を自動導入。ゲストはホストの言語サービスを使うため、Extension Pack for Java もコンテナに導入済みであることが前提（既存の設定のまま）。PR #8 で自動導入から外していたものを、ホストの用途のために戻した |
+| `liveshare.guestApprovalRequired` | `devcontainer.json` の settings | true。リンクを知っているだけでは参加できず、ホストが参加を承認する。コンテナ固有の既定値で、ローカルの個人設定には影響しない |
+| `hostRequirements` | `devcontainer.json` | 2コア / 4GB。Codespaces の最小マシンタイプで Java 拡張と Gradle が動くことを明示 |
+| `customizations.codespaces.openFiles` | `devcontainer.json` | Codespace 作成時に README を開く |
+| `.vsls.json` | リポジトリ直下 | `.gitignore` 対象（`build`・`.gradle` 等）はツリーから隠す。`.env` / `.env.*` は完全に除外（`.env.example` を除く） |
+| ネイティブライブラリ | Dockerfile | Live Share のエージェントが必要とする OpenSSL・Kerberos・zlib・ICU・libstdc++ のうち、ベースイメージには `libssl3t64`・`zlib1g`・`libstdc++6` しかないことを、ベースイメージのレイヤーの dpkg の状態から確認。`libicu74`・`libkrb5-3`・`libgssapi-krb5-2` を明示的に追加（Kerberos は git / curl の依存でも入るが、用途を明示するため直接指定）。CI がコンテナ内で `dpkg -s` で6つすべてを確認する |
+
+ゲストによるデバッグ・タスク・コマンド実行の許可（`liveshare.allowGuestDebugControl` など）は、ホストのコンテナで任意の処理を実行できる権限になるため既定（無効）のままです。
+
+### GitHub CLI・基本ツールとローカルホスト（macOS / Windows）
+
+| 項目 | 内容と理由 |
+| --- | --- |
+| GitHub CLI | 公式リリース 2.107.0 のソースから Dockerfile の `gh-build` ステージでビルド（理由は下記「gh の HIGH 2件への対応」）。当初は GitHub 公式の apt リポジトリ（`https://cli.github.com/packages`）から導入していた。apt 方式では署名鍵は devcontainer-typescript と同じファイル（SHA-256 `6084d5d7bd8e288441e0e94fc6275570895da18e6751f70f057485dc2d1a811b`）をコミットし、CI が `.devcontainer/apt/SHA256SUMS` と照合していた（いずれも削除済み）。Ubuntu noble の `gh` は古いため使わない。Dev Container Features は使わず、Dockerfile だけでイメージが決まる構成を維持 |
+| 基本ツール | ベースイメージには git・openssh-client・curl・less が入っていない（dpkg の状態で確認）。git・curl は既存の指定に加え、openssh-client・less・jq・nano・bash-completion を追加。`unzip`・`sudo`・`locales`・`tzdata` は既存のまま |
+| `/etc/gitconfig` | Ubuntu の git のシステム設定のパス。github.com の SSH の URL を HTTPS に読み替える（ホストに SSH エージェントがなくても push できる）。日本語ファイル名の表示などの既定値。`GIT_CONFIG_SYSTEM=/etc/devcontainer/gitconfig-ssh` で読み替えを外せる |
+| github.com のホスト鍵 | `/etc/ssh/ssh_known_hosts`。指紋3件を CI が[公式の値](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/githubs-ssh-key-fingerprints)と照合 |
+| シェルの履歴 | 名前付きボリューム `devcontainer-java-history-${devcontainerId}` を `/commandhistory` にマウント。`/etc/devcontainer/bashrc` を `~/.bashrc` から読み込む |
+| タイムゾーン | `containerEnv.TZ` を `${localEnv:TZ:Asia/Tokyo}` に変更（ホストの値を優先）。イメージの既定値と `/etc/localtime` は Asia/Tokyo のまま。`scripts/verify-env.sh` は `Asia/Tokyo` 固定の確認から、有効なタイムゾーン名であることの確認に変更 |
+| 改行コード | `.gitattributes` に `* text=auto eol=lf` を追加（`*.bat` は CRLF、`*.jar`・`*.gpg` はバイナリ）。`git add --renormalize .` で既存ファイルに変化がないことを確認 |
+| ファイル名 | 全34ファイルで、Windows で使えない名前（末尾の空白・ピリオド、`: * ? " < > \|`、予約名、大文字小文字だけの違い）がないことをスクリプトで確認 |
+| CI | `verify` ジョブを ubuntu-24.04 / windows-latest / macos-latest の matrix にし、LF でのチェックアウト、Wrapper JAR の照合、ビルドと全テスト（Windows は `gradlew.bat`）を実行。依存の Trivy 監査は Linux のみ。`devcontainer` ジョブを amd64 / arm64 の matrix にし、`devcontainers/ci`（Dev Containers CLI）で devcontainer.json どおりにビルド・起動して確認したうえで、イメージを Trivy で監査 |
+
+以前の CI の「runner の UID でのコンテナ内ビルド」と「`vscode` ユーザーでの postCreateCommand の smoke」は、Dev Containers CLI による実際の起動（`vscode` の UID を runner に合わせ、Gradle キャッシュのボリュームをマウントし、postCreateCommand を実行）とその中での `scripts/verify-env.sh` に置き換えました。確認していた項目（`vscode` ユーザー、sudo、postCreateCommand、キャッシュのボリューム、全テスト）はすべて引き続き CI で確認します。devcontainer-python の `make doctor`、コミット前フックは取り込んでいません。
+
+### gh の HIGH 2件への対応（2026-12-16）
+
+PR #16 の CI（amd64 / arm64 とも同じ結果）で、Trivy 0.77.0 はイメージ全体（Ubuntu 24.04 の 155 パッケージと `gh` に含まれる Go モジュール、計 313 パッケージ）で CRITICAL 0 / HIGH 2 / MEDIUM 148 / LOW 7 を検出しました。OS パッケージの HIGH / CRITICAL は 0 件です。HIGH の2件は、追加した `gh` 2.107.0（GitHub 公式 apt リポジトリの最新版、2026-12-10）のバイナリに含まれる `golang.org/x/net` v0.63.0 のものです。MEDIUM / LOW の内訳は CI の artifact（`container-audit.json`）に保存されますが、この検証環境からは artifact を取得できないため、[security-findings.tsv](security-findings.tsv)（2026-11-19 時点の OS パッケージの記録）は更新していません。
+
+| CVE | 対象 | 修正版 | 内容 |
+| --- | --- | --- | --- |
+| CVE-2026-97044 | `usr/bin/gh`（golang.org/x/net v0.63.0） | 0.64.0 | Unicode のホスト名を ASCII に変換するときのサイズ制限がない |
+| CVE-2026-97047 | 同上 | 0.64.0 | 大量の trailer を返すサーバーによる問題 |
+
+gh の trunk では 2026-12-14 に x/net を 0.64.0 へ更新済み（cli/cli `a18150f`）ですが、修正を含む gh のリリースはまだありません。Dockerfile は apt で最新の `gh` を入れるため、修正版がリリースされれば解消しますが、それまで CI が失敗し続けます。このリポジトリの方針（HIGH/CRITICAL は除外しない）を保ったまま CI を通すため、除外ファイルは追加せず、gh をソースからビルドする方式に変更しました（devcontainer-ruby と同じ方式）。
+
+- `golang:1.27.5-trixie` を digest で固定したビルドステージで、`cli/cli` のタグ `v2.107.0` を取得し、コミット ID `402901daf95f1035868ff9b3ca73ed4e5a9c9e5c`（`git ls-remote` で確認）と一致することを確認する。
+- `go get golang.org/x/net@v0.64.0` と `go mod tidy` の後、変更が `go.mod` / `go.sum` だけであることを確認する。各モジュールは `go.sum`（Go のチェックサムデータベースで検証）で固定される。
+- `CGO_ENABLED=0 go build -trimpath` でビルドし、`go version -m` で x/net が v0.64.0 であることを確認して、`/usr/local/bin/gh` にコピーする。bash の補完も生成する。
+- CI はコンテナ内で `gh --version` が 2.107.0 であること、`/usr/local/bin/gh` であること、補完があることを確認し、Trivy の監査（HIGH / CRITICAL で失敗）はそのまま。
+- 使わなくなった apt の署名鍵・`SHA256SUMS`・apt のソース・CI の鍵の照合は削除した。
+- 変更後の PR #16 の CI（コミット `717c5ab`）では、amd64 / arm64 とも Trivy の検出が CRITICAL 0 / HIGH 0 / MEDIUM 148 / LOW 7（312 パッケージ）、コンテナ内の全確認と JUnit 7件が成功。
+
+**apt に戻す条件と手順**: x/net v0.64.0 以上を含む gh がリリースされたら（リリースの `go.mod` で確認）、`gh-build` ステージと `COPY --from=gh-build` を削除し、devcontainer-typescript と同じく署名鍵 `.devcontainer/apt/githubcli-archive-keyring.gpg`（SHA-256 `6084d5d7bd8e288441e0e94fc6275570895da18e6751f70f057485dc2d1a811b`、取得元 `https://cli.github.com/packages/githubcli-archive-keyring.gpg`）と `SHA256SUMS` を戻し、apt のソースを追加して `gh` を apt でインストールし、CI の鍵の照合と `gh --version` の期待値を更新する。
+
+### この環境での検証（2026-12-16、Linux x64）
+
+- ベースイメージの JDK レイヤーから取り出した Temurin 25.0.5.1+2 と Gradle 9.9.4 で、空の `GRADLE_USER_HOME` からの `./gradlew clean build`（依存のロックとチェックサムの検証が有効）、`--offline clean build`、`--configuration-cache clean test`（`Configuration cache entry stored`、テストの JVM に `-javaagent:…mockito-core-5.25.0.jar` が付く）がすべて成功。JUnit 7 tests / 0 failures / 0 errors / 0 skipped。
+- `LANG=ja_JP.UTF-8 TZ=Asia/Tokyo bash scripts/verify-env.sh` が成功。`TZ=Europe/Berlin` は受け付け、存在しない名前は拒否することを確認。
+- Trivy 0.77.0（チェックサムを照合したリリースバイナリ、2026-12-16 取得の DB）の `trivy fs --include-dev-deps`: `gradle.lockfile` の 16 依存、検出 0。
+- `/etc/gitconfig` 相当のファイルで SSH から HTTPS への読み替えと、`gitconfig-ssh` での解除を `git ls-remote --get-url` で確認。github.com のホスト鍵の指紋3件を計算して公式の値と一致することを確認。
+- actionlint 1.7.12（チェックサムを照合したリリースバイナリ）、JSON / YAML の読み込み、`bash -n`、`git diff --check` が成功。
+
+### CI でのみ確認する項目
+
+- Dockerfile の実際のビルド（Docker Hub のレート制限と共有の Docker デーモンのため、この環境ではビルドしていない）、`gh` のソースからのビルド、コンテナ内の各種確認、OS パッケージの Trivy 監査（amd64 / arm64）。
+- Windows / macOS でのチェックアウト・ビルド・テスト。
+
+### 未検証の項目
+
+- Docker Desktop（macOS / Windows）上での Dev Container の起動、VS Code の GUI（拡張の導入、Java の取り込み、デバッグ、Testing ビュー、保存時整形）。
+- Codespace の作成と、Live Share のセッション（開始、ゲストの承認、ゲストへの補完・診断の提供、`.env` が見えないこと、ゲストの保存で整形が動くか）。VS Code Marketplace に到達できないため、Live Share 拡張の設定定義との照合も未実施。
+- 手順: Codespace（または手元の Dev Container）を開き、**Live Share: Start Collaboration Session** で共有を開始し、別アカウントのゲストが参加時に承認を求められること、Java の補完と診断が表示されること、`.env` が見えないことを確認する。
+
+## 2026-11-19 再検証（Issue #7）
 
 初回検証（2026-11-05、下記）から 2 週間経過し、残存検出項目の再確認期限 2026-11-12 を過ぎていたため、公式情報を再照合して更新・再監査しました。対象は PR #8 のブランチ `35da542f` に本更新を加えたものです。
 

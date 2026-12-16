@@ -8,6 +8,11 @@ updates:
     directory: /.devcontainer
     schedule:
       interval: weekly
+    ignore:
+      # Stay on the Java LTS line (25). Short-term releases such as 26/27 are not
+      # adopted; the move to the next LTS is checked separately (see README).
+      - dependency-name: eclipse-temurin
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: github-actions
     directory: /
     schedule:

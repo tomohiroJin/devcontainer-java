@@ -13,45 +13,129 @@ permissions:
   contents: read
 jobs:
   verify:
-    runs-on: ubuntu-24.04
+    # The hosts that developers use without the container: Linux, Windows and
+    # macOS run the same Wrapper, lock and checksum verification and all tests.
+    # The dependency audit runs on Linux only.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Every file is checked out with LF line endings (CRLF only for *.bat)
+        # .gitattributes decides, whatever core.autocrlf says on this machine.
+        run: |
+          wrong=$(git ls-files --eol | grep -Ev '^i/(lf|none|-text) +w/(lf|none|-text) ' | grep -Ev '^i/lf +w/crlf .*[.]bat$' || true)
+          if [ -n "$wrong" ]; then
+            printf '%s\n' "$wrong"
+            exit 1
+          fi
+      - name: Verify wrapper JAR
+        run: |
+          expected='621008afc4f5d59357fcf06ffa644dd5aade5e091bdc363742710445f73cdaf8  gradle/wrapper/gradle-wrapper.jar'
+          if command -v sha256sum >/dev/null; then
+            echo "$expected" | sha256sum -c -
+          else
+            echo "$expected" | shasum -a 256 -c -
+          fi
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
-          java-version: '25.0.5+8'
-      - name: Verify wrapper JAR
-        run: echo '621008afc4f5d59357fcf06ffa644dd5aade5e091bdc363742710445f73cdaf8  gradle/wrapper/gradle-wrapper.jar' | sha256sum -c -
-      - run: ./gradlew --no-daemon clean build
+          java-version: '25.0.5.1+2'
+      - name: Build and test (Linux / macOS)
+        if: runner.os != 'Windows'
+        run: ./gradlew --no-daemon clean build
+      - name: Build and test (Windows, gradlew.bat)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: .\gradlew.bat --no-daemon clean build
       - uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
+        if: runner.os == 'Linux'
         with:
-          version: v0.76.2
+          version: v0.77.0
           cache: true
       - name: Audit resolved Java dependencies
+        if: runner.os == 'Linux'
         run: |
           trivy fs --include-dev-deps --scanners vuln --format json --output java-audit.json .
           trivy fs --include-dev-deps --scanners vuln --severity HIGH,CRITICAL --exit-code 1 .
-      - run: docker build --pull -t devcontainer-java:ci .devcontainer
-      - name: Verify container environment and build
+      - name: Summarize actual test and audit results
+        if: always() && runner.os == 'Linux'
         run: |
-          docker run --rm \
-            --user "$(id -u):$(id -g)" \
-            --env HOME=/tmp/ci-home \
-            --env GRADLE_USER_HOME=/tmp/ci-gradle \
-            --volume "$PWD:/workspaces/project" \
-            --workdir /workspaces/project \
-            devcontainer-java:ci \
-            bash -c 'mkdir -p "$HOME" "$GRADLE_USER_HOME" && bash scripts/verify-env.sh'
-      - name: Verify vscode user and configured postCreateCommand
-        run: |
-          post_create="$(python3 -c 'import json; print(json.load(open(".devcontainer/devcontainer.json"))["postCreateCommand"])')"
-          docker run --rm \
-            --user vscode \
-            --volume "$PWD:/source:ro" \
-            --volume java-vscode-gradle:/home/vscode/.gradle \
-            devcontainer-java:ci \
-            bash -c 'set -e; test "$(id -un)" = vscode; mkdir /tmp/project; cp -R /source/gradlew /source/gradle /tmp/project/; cd /tmp/project; bash -c "$1"' -- "$post_create"
+          python3 scripts/summarize-validation.py java-audit.json | tee validation-summary.txt
+          { echo '```text'; cat validation-summary.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && runner.os == 'Linux'
+        with:
+          name: java-validation
+          path: |
+            java-audit.json
+            validation-summary.txt
+            build/test-results/test
+          if-no-files-found: warn
+
+  devcontainer:
+    # Both architectures that developers use: amd64, and arm64 (Apple silicon
+    # Macs run the arm64 image). The Dev Containers CLI builds and starts the
+    # container from devcontainer.json (vscode user with the runner's UID, the
+    # Gradle cache and history volumes, postCreateCommand), then the checks run
+    # inside it. The OS packages of the built image are audited on each arch.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: devcontainers/ci@513af61f4de4f75d37e4438f184ba4358f0fc1ca # v0.3
+        with:
+          imageName: devcontainer-java
+          imageTag: ci
+          push: never
+          runCmd: |
+            set -eu
+            bash scripts/verify-env.sh
+            test "$(id -un)" = vscode
+            sudo -n true
+            test -w "$HOME/.gradle"
+            test "$TZ" = Asia/Tokyo
+            git --version
+            gh --version | grep -qE '^gh version 2\.107\.0( |$)'
+            test "$(command -v gh)" = /usr/local/bin/gh
+            test -s /usr/share/bash-completion/completions/gh
+            ssh -V
+            curl --version | head -n 1
+            less --version | head -n 1
+            dpkg -s libssl3t64 libkrb5-3 libgssapi-krb5-2 zlib1g libicu74 libstdc++6 > /dev/null
+            test "$(git config --system init.defaultBranch)" = main
+            test "$(git config --system core.quotepath)" = false
+            test "$(git ls-remote --get-url git@github.com:octocat/Hello-World.git)" = https://github.com/octocat/Hello-World.git
+            test "$(GIT_CONFIG_SYSTEM=/etc/devcontainer/gitconfig-ssh git ls-remote --get-url git@github.com:octocat/Hello-World.git)" = git@github.com:octocat/Hello-World.git
+            test -w /commandhistory
+            test "$(bash -ic 'printf %s "$HISTFILE"' 2> /dev/null)" = /commandhistory/.bash_history
+            ssh-keygen -lf /etc/ssh/ssh_known_hosts > /tmp/github-fingerprints
+            grep -qF 'SHA256:+DiY3wvvV6TuJJhbpZisF/zLDA0zPMSvHdkr4UvCOqU' /tmp/github-fingerprints
+            grep -qF 'SHA256:p2QAMXNIC1TJYWeIOttrVc98/R1BUFWu3/LiyKgUfQM' /tmp/github-fingerprints
+            grep -qF 'SHA256:uNiVztksCsDhcc0u9e8BujQXVUpKZIDTMczCvj3tD2s' /tmp/github-fingerprints
+            test "$(wc -l < /tmp/github-fingerprints)" = 3
+      - uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
+        with:
+          version: v0.77.0
+          cache: true
       - name: Audit OS packages
         run: |
           trivy image --scanners vuln --format json --output container-audit.json devcontainer-java:ci
@@ -59,14 +143,13 @@ jobs:
       - name: Summarize actual test and audit results
         if: always()
         run: |
-          python3 scripts/summarize-validation.py | tee validation-summary.txt
+          python3 scripts/summarize-validation.py container-audit.json | tee validation-summary.txt
           { echo '```text'; cat validation-summary.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: java-validation
+          name: devcontainer-validation-${{ matrix.arch }}
           path: |
-            java-audit.json
             container-audit.json
             validation-summary.txt
             build/test-results/test
