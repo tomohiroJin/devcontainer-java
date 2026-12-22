@@ -9,7 +9,8 @@
 - 版の固定: 他の apt パッケージと同じく版は固定しない（ビルド時点の最新版）。下限の確認だけを CI に置く。
 - CI: `devcontainer` ジョブで鍵の SHA-256 の照合を復活。コンテナ内の確認は、`gh --version` の版の完全一致（2.107.0）から、`dpkg --compare-versions` による **2.108.0 以上**（x/net v0.64.0 以上を含む最初のリリース）の確認に変更し、以後の gh のリリースで CI が壊れないようにした。`/usr/bin/gh` であること、補完のファイルが `gh` パッケージのものであること（`dpkg -S`）、補完を読み込むと `complete -p gh` が登録されることを確認する。Trivy の監査（HIGH / CRITICAL で失敗、除外なし）は変更していない。
 - Dependabot: `golang` イメージだけのための設定はなかったため変更なし（docker の更新対象から `gh-build` ステージが消えるだけ）。
-- 検証: この環境ではプロキシが `cli.github.com` を遮断し、Docker Hub もレート制限があるため、イメージはビルドしていない。ビルド・コンテナ内の確認・Trivy の監査は PR の CI（amd64 / arm64）で確認する。
+- 検証: この環境ではプロキシが `cli.github.com` を遮断し、Docker Hub もレート制限があるため、イメージはビルドしていない。ビルド・コンテナ内の確認・Trivy の監査は PR の CI（amd64 / arm64）で確認した。
+- PR #17 の CI（コミット `26841ec`、run 51062787059）: amd64 / arm64 とも鍵の照合が成功し、apt から `gh` 2.108.0 を導入（`gh version 2.108.0 (2026-12-16)`）、コンテナ内の全確認が成功。Trivy 0.77.0 の検出は CRITICAL 0 / HIGH 0 / MEDIUM 139 / LOW 5 / UNKNOWN 0（312 パッケージ）。verify ジョブは Linux / Windows が成功（macOS は runner の待ちが続き、次のコミットの CI で確認）。
 
 ## 2026-12-16 Issue #15: 再監査と Live Share のホスト構成
 
