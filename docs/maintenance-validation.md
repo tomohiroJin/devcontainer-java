@@ -1,5 +1,17 @@
 # 検証記録（Issue #7 / Issue #15）
 
+## 2026-12-22 gh を apt リポジトリに戻す
+
+2026-12-16 に gh をソースからビルドする方式に変えた際の「apt に戻す条件」（下記「gh の HIGH 2件への対応」）が満たされたため、GitHub 公式の署名付き apt リポジトリからの導入に戻しました。関連: [Issue #15](https://github.com/tomohiroJin/devcontainer-java/issues/15)。
+
+- 条件の確認: gh v2.108.0（2026-12-16 リリース）の `go.mod` が `golang.org/x/net` v0.64.0 を指定している。2026-12-21 の devcontainer-typescript / devcontainer-kotlin の CI が、GitHub の apt リポジトリから `gh version 2.108.0 (2026-12-16)` を導入している。
+- Dockerfile: `gh-build` ステージ（digest 固定の `golang` イメージ）、`COPY --from=gh-build`、`gh completion` による補完の生成を削除。署名鍵 `.devcontainer/apt/githubcli-archive-keyring.gpg` と `.devcontainer/apt/SHA256SUMS` を PR #16 の最初のコミット（`e59f3f5`）から戻し（devcontainer-typescript の main の鍵とバイト単位で一致、SHA-256 `6084d5d7bd8e288441e0e94fc6275570895da18e6751f70f057485dc2d1a811b`）、apt のソースを追加して `gh` を他のパッケージと同じ `apt-get install` で導入する。`gh` は `/usr/bin/gh`、bash の補完はパッケージに含まれる `/usr/share/bash-completion/completions/gh`。
+- 版の固定: 他の apt パッケージと同じく版は固定しない（ビルド時点の最新版）。下限の確認だけを CI に置く。
+- CI: `devcontainer` ジョブで鍵の SHA-256 の照合を復活。コンテナ内の確認は、`gh --version` の版の完全一致（2.107.0）から、`dpkg --compare-versions` による **2.108.0 以上**（x/net v0.64.0 以上を含む最初のリリース）の確認に変更し、以後の gh のリリースで CI が壊れないようにした。`/usr/bin/gh` であること、補完のファイルが `gh` パッケージのものであること（`dpkg -S`）、補完を読み込むと `complete -p gh` が登録されることを確認する。Trivy の監査（HIGH / CRITICAL で失敗、除外なし）は変更していない。
+- Dependabot: `golang` イメージだけのための設定はなかったため変更なし（docker の更新対象から `gh-build` ステージが消えるだけ）。
+- 検証: この環境ではプロキシが `cli.github.com` を遮断し、Docker Hub もレート制限があるため、イメージはビルドしていない。ビルド・コンテナ内の確認・Trivy の監査は PR の CI（amd64 / arm64）で確認した。
+- PR #17 の CI（コミット `26841ec`、run 51062787059）: amd64 / arm64 とも鍵の照合が成功し、apt から `gh` 2.108.0 を導入（`gh version 2.108.0 (2026-12-16)`）、コンテナ内の全確認が成功。Trivy 0.77.0 の検出は CRITICAL 0 / HIGH 0 / MEDIUM 139 / LOW 5 / UNKNOWN 0（312 パッケージ）。verify ジョブは Linux / Windows が成功（macOS は runner の待ちが続き、次のコミットの CI で確認）。
+
 ## 2026-12-16 Issue #15: 再監査と Live Share のホスト構成
 
 [Issue #15](https://github.com/tomohiroJin/devcontainer-java/issues/15) の対応記録です。devcontainer-typescript（PR #23）と devcontainer-python で採用した構成のうち、このリポジトリに当てはまるものを取り込みました。調査日は 2026-12-16 です。
@@ -41,7 +53,7 @@ Dependabot の PR の扱い:
 
 | 項目 | 内容と理由 |
 | --- | --- |
-| GitHub CLI | 公式リリース 2.107.0 のソースから Dockerfile の `gh-build` ステージでビルド（理由は下記「gh の HIGH 2件への対応」）。当初は GitHub 公式の apt リポジトリ（`https://cli.github.com/packages`）から導入していた。apt 方式では署名鍵は devcontainer-typescript と同じファイル（SHA-256 `6084d5d7bd8e288441e0e94fc6275570895da18e6751f70f057485dc2d1a811b`）をコミットし、CI が `.devcontainer/apt/SHA256SUMS` と照合していた（いずれも削除済み）。Ubuntu noble の `gh` は古いため使わない。Dev Container Features は使わず、Dockerfile だけでイメージが決まる構成を維持 |
+| GitHub CLI | GitHub 公式の apt リポジトリ（`https://cli.github.com/packages`）から導入。署名鍵は devcontainer-typescript と同じファイル（SHA-256 `6084d5d7bd8e288441e0e94fc6275570895da18e6751f70f057485dc2d1a811b`）をコミットし、CI が `.devcontainer/apt/SHA256SUMS` と照合する。Ubuntu noble の `gh` は古いため使わない。Dev Container Features は使わず、Dockerfile だけでイメージが決まる構成を維持。（2026-12-16 時点の記録: この PR の途中で、下記「gh の HIGH 2件への対応」のとおり公式リリース 2.107.0 のソースから `gh-build` ステージでビルドする方式に変更し、鍵と `SHA256SUMS` を削除した。2026-12-22 に apt 方式に戻した。上記「2026-12-22 gh を apt リポジトリに戻す」を参照） |
 | 基本ツール | ベースイメージには git・openssh-client・curl・less が入っていない（dpkg の状態で確認）。git・curl は既存の指定に加え、openssh-client・less・jq・nano・bash-completion を追加。`unzip`・`sudo`・`locales`・`tzdata` は既存のまま |
 | `/etc/gitconfig` | Ubuntu の git のシステム設定のパス。github.com の SSH の URL を HTTPS に読み替える（ホストに SSH エージェントがなくても push できる）。日本語ファイル名の表示などの既定値。`GIT_CONFIG_SYSTEM=/etc/devcontainer/gitconfig-ssh` で読み替えを外せる |
 | github.com のホスト鍵 | `/etc/ssh/ssh_known_hosts`。指紋3件を CI が[公式の値](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/githubs-ssh-key-fingerprints)と照合 |
@@ -54,6 +66,8 @@ Dependabot の PR の扱い:
 以前の CI の「runner の UID でのコンテナ内ビルド」と「`vscode` ユーザーでの postCreateCommand の smoke」は、Dev Containers CLI による実際の起動（`vscode` の UID を runner に合わせ、Gradle キャッシュのボリュームをマウントし、postCreateCommand を実行）とその中での `scripts/verify-env.sh` に置き換えました。確認していた項目（`vscode` ユーザー、sudo、postCreateCommand、キャッシュのボリューム、全テスト）はすべて引き続き CI で確認します。devcontainer-python の `make doctor`、コミット前フックは取り込んでいません。
 
 ### gh の HIGH 2件への対応（2026-12-16）
+
+> 2026-12-22 にこのソースビルドの方式は廃止し、apt に戻しました（上記「2026-12-22 gh を apt リポジトリに戻す」）。以下は当時の記録です。
 
 PR #16 の CI（amd64 / arm64 とも同じ結果）で、Trivy 0.77.0 はイメージ全体（Ubuntu 24.04 の 155 パッケージと `gh` に含まれる Go モジュール、計 313 パッケージ）で CRITICAL 0 / HIGH 2 / MEDIUM 148 / LOW 7 を検出しました。OS パッケージの HIGH / CRITICAL は 0 件です。HIGH の2件は、追加した `gh` 2.107.0（GitHub 公式 apt リポジトリの最新版、2026-12-10）のバイナリに含まれる `golang.org/x/net` v0.63.0 のものです。MEDIUM / LOW の内訳は CI の artifact（`container-audit.json`）に保存されますが、この検証環境からは artifact を取得できないため、[security-findings.tsv](security-findings.tsv)（2026-11-19 時点の OS パッケージの記録）は更新していません。
 
@@ -71,7 +85,7 @@ gh の trunk では 2026-12-14 に x/net を 0.64.0 へ更新済み（cli/cli `a
 - 使わなくなった apt の署名鍵・`SHA256SUMS`・apt のソース・CI の鍵の照合は削除した。
 - 変更後の PR #16 の CI（コミット `717c5ab`）では、amd64 / arm64 とも Trivy の検出が CRITICAL 0 / HIGH 0 / MEDIUM 148 / LOW 7（312 パッケージ）、コンテナ内の全確認と JUnit 7件が成功。
 
-**apt に戻す条件と手順**: x/net v0.64.0 以上を含む gh がリリースされたら（リリースの `go.mod` で確認）、`gh-build` ステージと `COPY --from=gh-build` を削除し、devcontainer-typescript と同じく署名鍵 `.devcontainer/apt/githubcli-archive-keyring.gpg`（SHA-256 `6084d5d7bd8e288441e0e94fc6275570895da18e6751f70f057485dc2d1a811b`、取得元 `https://cli.github.com/packages/githubcli-archive-keyring.gpg`）と `SHA256SUMS` を戻し、apt のソースを追加して `gh` を apt でインストールし、CI の鍵の照合と `gh --version` の期待値を更新する。
+**apt に戻す条件と手順**（2026-12-22 に実施済み。上記「2026-12-22 gh を apt リポジトリに戻す」）: x/net v0.64.0 以上を含む gh がリリースされたら（リリースの `go.mod` で確認）、`gh-build` ステージと `COPY --from=gh-build` を削除し、devcontainer-typescript と同じく署名鍵 `.devcontainer/apt/githubcli-archive-keyring.gpg`（SHA-256 `6084d5d7bd8e288441e0e94fc6275570895da18e6751f70f057485dc2d1a811b`、取得元 `https://cli.github.com/packages/githubcli-archive-keyring.gpg`）と `SHA256SUMS` を戻し、apt のソースを追加して `gh` を apt でインストールし、CI の鍵の照合と `gh --version` の期待値を更新する。
 
 ### この環境での検証（2026-12-16、Linux x64）
 
