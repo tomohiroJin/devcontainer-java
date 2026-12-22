@@ -101,6 +101,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: The apt signing key of the GitHub CLI is the reviewed one
+        run: sha256sum -c .devcontainer/apt/SHA256SUMS
       - uses: devcontainers/ci@513af61f4de4f75d37e4438f184ba4358f0fc1ca # v0.3
         with:
           imageName: devcontainer-java
@@ -114,9 +116,14 @@ jobs:
             test -w "$HOME/.gradle"
             test "$TZ" = Asia/Tokyo
             git --version
-            gh --version | grep -qE '^gh version 2\.107\.0( |$)'
-            test "$(command -v gh)" = /usr/local/bin/gh
+            gh --version
+            # gh 2.108.0 is the first release with golang.org/x/net >= v0.64.0
+            # (CVE-2026-97044, CVE-2026-97047); any later release passes.
+            dpkg --compare-versions "$(dpkg-query -W -f='${Version}' gh)" ge 2.108.0
+            test "$(command -v gh)" = /usr/bin/gh
+            dpkg -S /usr/share/bash-completion/completions/gh | grep -q '^gh: '
             test -s /usr/share/bash-completion/completions/gh
+            bash -c '. /usr/share/bash-completion/completions/gh && complete -p gh' > /dev/null
             ssh -V
             curl --version | head -n 1
             less --version | head -n 1
